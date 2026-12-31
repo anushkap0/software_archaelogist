@@ -1,0 +1,43 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: archaeo
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-archaeo}
+      POSTGRES_DB: archaeo
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U archaeo"]
+      interval: 5s
+      retries: 10
+  backend:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql+psycopg://archaeo:${POSTGRES_PASSWORD:-archaeo}@db:5432/archaeo
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+    ports: ["8000:8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/health')"]
+      interval: 5s
+      retries: 20
+    depends_on:
+      db: {condition: service_healthy}
+  worker:
+    build: ./backend
+    command: python -m app.tasks.worker
+    volumes: [parsecache:/cache]
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+psycopg://archaeo:${POSTGRES_PASSWORD:-archaeo}@db:5432/archaeo
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      MAX_REPO_MB: ${MAX_REPO_MB:-300}
+    depends_on:
+      backend: {condition: service_healthy}
+  frontend:
+    build: ./frontend
+    ports: ["3000:3000"]
+    depends_on:
+      backend: {condition: service_healthy}
+volumes:
+  pgdata:
+  parsecache:

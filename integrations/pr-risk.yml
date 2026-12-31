@@ -1,0 +1,23 @@
+# Copy to .github/workflows/ in the analyzed repository. Set variables ARCHAEO_URL and ARCHAEO_REPO_ID.
+# The API must be reachable from GitHub and has no authentication: put it behind a protected proxy first.
+name: PR risk
+on: pull_request
+permissions: {pull-requests: write}
+jobs:
+  risk:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        env:
+          URL: ${{ vars.ARCHAEO_URL }}
+          ID: ${{ vars.ARCHAEO_REPO_ID }}
+        with:
+          script: |
+            const issue = {...context.repo, issue_number: context.issue.number};
+            const changed = await github.paginate(github.rest.pulls.listFiles, {...context.repo, pull_number: issue.issue_number});
+            const res = await fetch(`${process.env.URL}/api/repositories/${process.env.ID}/pr-risk`, {method: "POST",
+              headers: {"Content-Type": "application/json"}, body: JSON.stringify({files: changed.slice(0, 300).map(f => f.filename)})});
+            if (!res.ok) throw new Error(`API returned ${res.status}`);
+            const r = await res.json();
+            await github.rest.issues.createComment({...issue, body: `**Risk: ${r.level}**\nAlso check: ${r.possibly_missing.join(", ") || "none"}\nSuggested reviewers: ${r.suggested_reviewers.join(", ") || "none"}`});
